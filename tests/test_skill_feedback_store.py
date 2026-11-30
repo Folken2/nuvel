@@ -1,5 +1,5 @@
-"""The single skill feedback store shared by propose_improvement,
-record_feedback, check_skill_health and get_skill's embedded health."""
+"""The single skill feedback store shared by suggest_fix (outcomes, and
+proposals when it carries a fix), skill_health and read_skill's embedded health."""
 
 from __future__ import annotations
 
@@ -18,7 +18,13 @@ from nuvel_mcp.server import SkillsMCPServer
 from nuvel_mcp.skills_loader import SkillsLoader
 
 SKILL = "deploy-checklist"
-PROPOSAL = {"issue": "step 2 is stale", "suggested_fix": "update the link", "harness": "pytest"}
+PROPOSAL = {
+    "outcome": "failure",
+    "severity": "misleading",
+    "what_went_wrong": "step 2 is stale",
+    "suggested_fix": "update the link",
+    "harness": "pytest",
+}
 ALL_TOOLS = {
     "find_skills", "read_skill", "browse_skills", "record", "skill_health", "suggest_fix",
 }
@@ -78,7 +84,7 @@ def outcome(**overrides):
         "outcome": "failure",
         "severity": "blocking",
         "section": "Rollout",
-        "what_didnt": "the rollout command was renamed",
+        "what_went_wrong": "the rollout command was renamed",
     }
     base.update(overrides)
     return base
@@ -87,11 +93,13 @@ def outcome(**overrides):
 # --- one store ----------------------------------------------------------------
 
 
-def test_queued_proposal_is_visible_to_check_skill_health(server, tmp_path):
-    before = call(server, "check_skill_health", skill_name=SKILL)
+def test_queued_proposal_is_visible_to_skill_health(server, tmp_path):
+    before = call(server, "skill_health", skill_name=SKILL)
     assert before == {"total_feedback": 0, "queued_proposals": 0, "recommendation": "ok"}
 
-    proposed = call(server, "propose_improvement", skill_name=SKILL, **PROPOSAL)
+    suggested = call(server, "suggest_fix", skill_name=SKILL, **PROPOSAL)
+    assert suggested["status"] == "recorded"
+    proposed = suggested["proposal"]
     assert proposed["status"] == "queued"
     assert proposed["delivery"] == "queue"
     assert re.fullmatch(r"[0-9a-f]{16}", proposed["feedback_id"])
@@ -100,8 +108,9 @@ def test_queued_proposal_is_visible_to_check_skill_health(server, tmp_path):
     assert (store / "feedback-queue.jsonl").is_file()
     assert server.feedback_dir == store
 
-    health = call(server, "check_skill_health", skill_name=SKILL)
+    health = call(server, "skill_health", skill_name=SKILL)
     assert health["queued_proposals"] == 1
+    assert health["total_feedback"] == 1  # the suggestion itself is recorded too
     (listed,) = health["proposals"]
     assert listed["feedback_id"] == proposed["feedback_id"]
     assert listed["current_version"] == "1.4.0"
@@ -110,36 +119,36 @@ def test_queued_proposal_is_visible_to_check_skill_health(server, tmp_path):
     assert listed["queued_at"]
 
 
-def test_queued_proposal_shows_in_get_skill_health(server):
-    proposed = call(server, "propose_improvement", skill_name=SKILL, **PROPOSAL)
-    skill = call(server, "get_skill", name=SKILL)
+def test_queued_proposal_shows_in_read_skill_health(server):
+    proposed = call(server, "suggest_fix", skill_name=SKILL, **PROPOSAL)["proposal"]
+    skill = call(server, "read_skill", name=SKILL)
     assert skill["health"]["queued_proposals"] == 1
     assert skill["health"]["proposals"][0]["feedback_id"] == proposed["feedback_id"]
 
 
 def test_themed_and_bare_names_share_one_store_key(server):
-    call(server, "propose_improvement", skill_name=f"devops/{SKILL}", **PROPOSAL)
-    call(server, "record_feedback", **outcome(skill_name=f"devops/{SKILL}"))
+    call(server, "suggest_fix", skill_name=f"devops/{SKILL}", **PROPOSAL)
+    call(server, "suggest_fix", **outcome(skill_name=f"devops/{SKILL}"))
     for ref in (SKILL, f"devops/{SKILL}"):
-        health = call(server, "check_skill_health", skill_name=ref)
+        health = call(server, "skill_health", skill_name=ref)
         assert health["skill_name"] == SKILL
         assert health["queued_proposals"] == 1
-        assert health["total_feedback"] == 1
+        assert health["total_feedback"] == 2  # the suggestion with a fix, and the outcome
 
 
 def test_proposals_dedup_by_feedback_id(server):
-    first = call(server, "propose_improvement", skill_name=SKILL, **PROPOSAL)
-    again = call(server, "propose_improvement", skill_name=SKILL, **PROPOSAL)
+    first = call(server, "suggest_fix", skill_name=SKILL, **PROPOSAL)["proposal"]
+    again = call(server, "suggest_fix", skill_name=SKILL, **PROPOSAL)["proposal"]
     assert first["feedback_id"] == again["feedback_id"]
-    assert call(server, "check_skill_health", skill_name=SKILL)["queued_proposals"] == 1
+    assert call(server, "skill_health", skill_name=SKILL)["queued_proposals"] == 1
 
-    call(server, "propose_improvement", skill_name=SKILL, **dict(PROPOSAL, issue="other"))
-    assert call(server, "check_skill_health", skill_name=SKILL)["queued_proposals"] == 2
+    call(server, "suggest_fix", skill_name=SKILL, **dict(PROPOSAL, what_went_wrong="other"))
+    assert call(server, "skill_health", skill_name=SKILL)["queued_proposals"] == 2
 
 
 def test_proposals_are_scoped_to_their_skill(server):
-    call(server, "propose_improvement", skill_name="some-other-skill", **PROPOSAL)
-    assert call(server, "check_skill_health", skill_name=SKILL)["queued_proposals"] == 0
+    call(server, "suggest_fix", skill_name="some-other-skill", **PROPOSAL)
+    assert call(server, "skill_health", skill_name=SKILL)["queued_proposals"] == 0
 
 
 def test_delivered_proposals_do_not_land_in_the_store(server, monkeypatch):
@@ -148,9 +157,9 @@ def test_delivered_proposals_do_not_land_in_the_store(server, monkeypatch):
         server_mod.urllib.request, "urlopen",
         lambda request, timeout=None: io.BytesIO(b'{"id": "fb-1"}'),
     )
-    relayed = call(server, "propose_improvement", skill_name=SKILL, **PROPOSAL)
+    relayed = call(server, "suggest_fix", skill_name=SKILL, **PROPOSAL)["proposal"]
     assert relayed["delivery"] == "relay"
-    assert call(server, "check_skill_health", skill_name=SKILL)["queued_proposals"] == 0
+    assert call(server, "skill_health", skill_name=SKILL)["queued_proposals"] == 0
 
 
 def test_relay_failure_queues_into_the_store(server, monkeypatch):
@@ -160,27 +169,28 @@ def test_relay_failure_queues_into_the_store(server, monkeypatch):
         raise server_mod.urllib.error.URLError("unreachable")
 
     monkeypatch.setattr(server_mod.urllib.request, "urlopen", down)
-    queued = call(server, "propose_improvement", skill_name=SKILL, **PROPOSAL)
+    queued = call(server, "suggest_fix", skill_name=SKILL, **PROPOSAL)["proposal"]
     assert queued["delivery"] == "queue"
-    assert call(server, "check_skill_health", skill_name=SKILL)["queued_proposals"] == 1
+    assert call(server, "skill_health", skill_name=SKILL)["queued_proposals"] == 1
 
 
-# --- record_feedback changes the report -----------------------------------------
+# --- suggest_fix without a fix changes the report -------------------------------
 
 
-def test_record_feedback_changes_health_report(server, tmp_path):
-    assert call(server, "check_skill_health", skill_name=SKILL)["recommendation"] == "ok"
+def test_suggest_fix_outcome_changes_health_report(server, tmp_path):
+    assert call(server, "skill_health", skill_name=SKILL)["recommendation"] == "ok"
 
-    recorded = call(server, "record_feedback", **outcome())
+    recorded = call(server, "suggest_fix", **outcome())
     assert recorded["status"] == "recorded"
+    assert "proposal" not in recorded  # no suggested_fix, nothing proposed
     assert (tmp_path / "store" / SKILL / f"{recorded['feedback_id']}.json").is_file()
-    health = call(server, "check_skill_health", skill_name=SKILL)
+    health = call(server, "skill_health", skill_name=SKILL)
     assert health["total_feedback"] == 1
     assert health["recent_30d"]["failure"] == 1
     assert health["recommendation"] == "ok"  # one report doesn't flag a section
 
-    call(server, "record_feedback", **outcome())
-    health = call(server, "check_skill_health", skill_name=SKILL)
+    call(server, "suggest_fix", **outcome())
+    health = call(server, "skill_health", skill_name=SKILL)
     assert health["total_feedback"] == 2
     assert health["flagged_sections"][0]["section"] == "Rollout"
     assert health["flagged_sections"][0]["count"] == 2
@@ -188,10 +198,11 @@ def test_record_feedback_changes_health_report(server, tmp_path):
 
 
 def test_outcomes_and_proposals_appear_in_one_report(server):
-    call(server, "propose_improvement", skill_name=SKILL, **PROPOSAL)
-    call(server, "record_feedback", **outcome(outcome="success", severity="minor"))
-    health = call(server, "check_skill_health", skill_name=SKILL)
-    assert health["total_feedback"] == 1
+    call(server, "suggest_fix", skill_name=SKILL, **PROPOSAL)
+    call(server, "suggest_fix", **outcome(outcome="success", severity="minor"))
+    health = call(server, "skill_health", skill_name=SKILL)
+    assert health["total_feedback"] == 2
+    assert health["recent_30d"]["failure"] == 1  # the suggestion with a fix
     assert health["recent_30d"]["success"] == 1
     assert health["queued_proposals"] == 1
 
@@ -204,13 +215,13 @@ def _dedup_part(feedback_id: str) -> str:
 
 
 def test_dedup_key_stable_across_case_whitespace_and_theme(server):
-    a = call(server, "record_feedback", **outcome())
-    b = call(server, "record_feedback", **outcome(
+    a = call(server, "suggest_fix", **outcome())
+    b = call(server, "suggest_fix", **outcome(
         skill_name=f"devops/{SKILL}",
-        what_didnt="  The   rollout command was RENAMED ",
+        what_went_wrong="  The   rollout command was RENAMED ",
     ))
-    c = call(server, "record_feedback", **outcome(what_didnt="a different problem"))
-    d = call(server, "record_feedback", **outcome(section="Prerequisites"))
+    c = call(server, "suggest_fix", **outcome(what_went_wrong="a different problem"))
+    d = call(server, "suggest_fix", **outcome(section="Prerequisites"))
     assert a["feedback_id"] != b["feedback_id"]  # distinct records ...
     assert _dedup_part(a["feedback_id"]) == _dedup_part(b["feedback_id"])  # ... same key
     assert _dedup_part(a["feedback_id"]) != _dedup_part(c["feedback_id"])
@@ -224,12 +235,12 @@ def test_dedup_key_stable_across_case_whitespace_and_theme(server):
 def test_explicit_feedback_dir_beats_env(hub, tmp_path):
     explicit = tmp_path / "explicit"
     server = SkillsMCPServer(SkillsLoader(hub), feedback_dir=str(explicit))
-    call(server, "propose_improvement", skill_name=SKILL, **PROPOSAL)
+    call(server, "suggest_fix", skill_name=SKILL, **PROPOSAL)
     assert (explicit / "feedback-queue.jsonl").is_file()
-    call(server, "record_feedback", **outcome())
+    call(server, "suggest_fix", **outcome())
     assert (explicit / SKILL).is_dir()
     assert not (tmp_path / "store").exists()
-    assert call(server, "check_skill_health", skill_name=SKILL)["queued_proposals"] == 1
+    assert call(server, "skill_health", skill_name=SKILL)["queued_proposals"] == 1
 
 
 def test_default_store_is_under_home(monkeypatch, tmp_path):
@@ -240,28 +251,34 @@ def test_default_store_is_under_home(monkeypatch, tmp_path):
 
 def test_store_is_not_created_until_a_write(hub, tmp_path):
     server = SkillsMCPServer(SkillsLoader(hub))
-    call(server, "get_skill", name=SKILL)
-    call(server, "check_skill_health", skill_name=SKILL)
+    call(server, "read_skill", name=SKILL)
+    call(server, "skill_health", skill_name=SKILL)
     assert not (tmp_path / "store").exists()
 
 
 def test_legacy_queue_env_is_ignored(server, tmp_path, monkeypatch):
     legacy = tmp_path / "legacy.jsonl"
     monkeypatch.setenv("NUVEL_FEEDBACK_QUEUE", str(legacy))
-    call(server, "propose_improvement", skill_name=SKILL, **PROPOSAL)
+    call(server, "suggest_fix", skill_name=SKILL, **PROPOSAL)
     assert (tmp_path / "store" / "feedback-queue.jsonl").is_file()
     assert not legacy.exists()
 
 
 @pytest.mark.parametrize("bad", ["../escape", "..", "a/..", "/abs", "x y", ""])
-def test_record_feedback_rejects_unsafe_skill_names(server, tmp_path, bad):
-    result = call(server, "record_feedback", **outcome(skill_name=bad))
-    assert result["status"] == "error"
+def test_suggest_fix_rejects_unsafe_skill_names(server, tmp_path, bad):
+    resp = _rpc(server, "suggest_fix", outcome(skill_name=bad))
+    if "error" in resp:  # a blank name is a missing argument
+        assert resp["error"]["code"] == server_mod.INVALID_PARAMS
+    else:
+        assert resp["result"]["isError"] is True
+        result = json.loads(resp["result"]["content"][0]["text"])
+        assert result == {"status": "rejected", "errors": ["/skill_name"]}
     assert not (tmp_path / "escape").exists()
+    assert not (tmp_path / "store").exists()
 
 
-def test_check_skill_health_rejects_unsafe_skill_name(server):
-    resp = _rpc(server, "check_skill_health", {"skill_name": "../../etc"})
+def test_skill_health_rejects_unsafe_skill_name(server):
+    resp = _rpc(server, "skill_health", {"skill_name": "../../etc"})
     assert resp["error"]["code"] == server_mod.INVALID_PARAMS
 
 
