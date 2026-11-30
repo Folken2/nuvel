@@ -20,9 +20,7 @@ from nuvel_mcp.skills_loader import SkillsLoader
 SKILL = "deploy-checklist"
 PROPOSAL = {"issue": "step 2 is stale", "suggested_fix": "update the link", "harness": "pytest"}
 ALL_TOOLS = {
-    "search_skills", "list_skills", "list_themes", "get_skill", "install_skill",
-    "fence_value", "propose_improvement", "record_feedback", "check_skill_health",
-    "record_run_trace", "record_recipe_signal", "share_recipe", "record_ui_event",
+    "find_skills", "read_skill", "browse_skills", "record", "skill_health", "suggest_fix",
 }
 
 

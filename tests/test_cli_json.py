@@ -208,7 +208,7 @@ def services(workspace, monkeypatch):
         {"client_id": "nvcl_1", "name": "ci-runner", "person": "Ana", "company": "Acme",
          "notes": None, "last_seen": None, "events_30d": 0},
     ])
-    monkeypatch.setattr(nuvel_mcp.insights, "build_report", lambda db, days, tools: {
+    monkeypatch.setattr(nuvel_mcp.insights, "build_report", lambda db, days, tools, renamed=None: {
         "window": {"days": days}, "totals": {"calls": 1},
         "tools": [{"tool": "get_skill", "calls": 1}],
     })
