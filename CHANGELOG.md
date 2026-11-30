@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `nuvel-mcp` is pinned to v0.7.0 (was v0.6.0). The Skills MCP server now has six tools instead of fifteen: `find_skills`, `read_skill`, `browse_skills`, `record`, `skill_health` and `suggest_fix`, all on by default over stdio and HTTP. The old tool names still answer, unlisted, in 0.7.0 only. `install_skill` is gone, and so is `nuvel.mcp.installer` from the deprecated `nuvel.mcp` shim. Over HTTP with `NUVEL_MCP_PUBLIC_URL` set, the server now also needs `NUVEL_MCP_STATE_KEY`. See the [nuvel-mcp changelog](https://github.com/Folken2/nuvel-mcp/blob/main/CHANGELOG.md).
 - `nuvel-mcp` is pinned to v0.6.0 (was v0.5.0), which adds the `record_ui_event` tool and a `ui` block in `check_skill_health` for plugin dashboards.
 - **Breaking:** `nuvel doctor` now exits non-zero in more cases: with no API key for the configured provider (including a provider it doesn't recognise, which is expected to use `<PROVIDER>_API_KEY`), offline, or with a placeholder still in a required key. An API key that isn't shaped like one now fails too (spaces or non-ASCII characters, too short, too repetitive, or the wrong prefix for its provider). Scripts relying on its old exit code should expect this.
 - `claude-agent-sdk` is a supported `--framework` choice again, alongside `adk` and `hermes`, and `nuvel agent create`, `nuvel skills list` and `nuvel skills search` offer exactly those three.

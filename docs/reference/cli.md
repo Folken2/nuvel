@@ -531,7 +531,7 @@ $ nuvel traces errors --recent 2
 
 ### `nuvel traces recipes`
 
-Lists recipe candidates by category from the `_recipes/` tree written by the Skills MCP server (`record_recipe_signal`, `share_recipe`): recipes, tenants, uses, success rate, corrections, and the title of the latest shared version (`(structure only)` when the user did not share text). Counters come from each recipe's latest weekly snapshot (`nuvel.recipe_signal/2`) per tenant. Tenant values are never printed. See [Skill run traces](skill-run-traces.md#recipe-signals-and-shared-recipes).
+Lists recipe candidates by category from the `_recipes/` tree written by the Skills MCP server's `record` tool (`nuvel.recipe_signal/2` and `nuvel.recipe/3` documents): recipes, tenants, uses, success rate, corrections, and the title of the latest shared version (`(structure only)` when the user did not share text). Counters come from each recipe's latest weekly snapshot (`nuvel.recipe_signal/2`) per tenant. Tenant values are never printed. See [Skill run traces](skill-run-traces.md#recipe-signals-and-shared-recipes).
 
 ```bash
 nuvel traces recipes [-s <dir>] [--json]
@@ -654,7 +654,7 @@ Tuning and deployment settings (`NUVEL_MCP_PUBLIC_URL`, `NUVEL_OAUTH_*`, `NUVEL_
 
 ### `nuvel mcp serve`
 
-Serve a skills hub to MCP clients: skills as resources (`skill://{theme}/{name}`) and tools (`search_skills`, `list_skills`, `list_themes`, `get_skill`, `install_skill`, `fence_value`, `propose_improvement`, `record_feedback`, `check_skill_health`, `record_run_trace`). Runs until stdin closes (stdio) or it gets SIGTERM / Ctrl+C (HTTP).
+Serve a skills hub to MCP clients: skills as resources (`skill://{theme}/{name}/SKILL.md`) and six tools (`find_skills`, `read_skill`, `browse_skills`, `record`, `skill_health`, `suggest_fix`). What each tool takes and returns is in the [nuvel-mcp README](https://github.com/Folken2/nuvel-mcp#tools). Runs until stdin closes (stdio) or it gets SIGTERM / Ctrl+C (HTTP).
 
 ```bash
 uvx nuvel-mcp serve --skills-dir ./skills-hub
@@ -663,23 +663,23 @@ nuvel mcp serve [--skills-dir DIR] [--tools A,B] [--theme T] [--require CAP] [--
 
 | Flag | Description |
 |---|---|
-| `--skills-dir` | Skills hub to serve: a directory with `index.json`, or a repo root containing `skills/index.json`. Optional: without it the server starts in feedback-only mode and exposes just the feedback tools (`record_feedback`, `check_skill_health`, `propose_improvement`, `record_run_trace`). `nuvel mcp serve` used to serve the current directory when it was omitted; pass `--skills-dir .` to keep that. |
-| `--tools` | Comma-separated allow-list of tool names to expose. Default: every tool on stdio; over HTTP `search_skills`, `list_skills`, `list_themes`, `get_skill`, `fence_value`, `record_run_trace` and `check_skill_health`. `record_feedback`, `propose_improvement` and `install_skill` are exposed over HTTP only when named here. |
+| `--skills-dir` | Skills hub to serve: a directory with `index.json`, or a repo root containing `skills/index.json`. Optional: without it the server starts in feedback-only mode and exposes just the feedback tools (`record`, `skill_health`, `suggest_fix`). `nuvel mcp serve` used to serve the current directory when it was omitted; pass `--skills-dir .` to keep that. |
+| `--tools` | Comma-separated allow-list of tool names to expose. Default: every tool, over stdio and HTTP. |
 | `--theme` | Expose only the skills in one theme (e.g. `hr`, `sales`). |
 | `--require` | Expose only skills whose `requires` frontmatter declares every listed capability. Repeatable; each value may be comma-separated. |
 | `--with-org-memory` | Resolve `{{ var_name }}` placeholders in skills against the org memory: a Postgres connection string (contains `://`) or an org-graph YAML path. Falls back to `NUVEL_ORG_MEMORY_DSN` / `NUVEL_ORG_GRAPH_PATH`. |
-| `--feedback-dir` | The local feedback store: `record_feedback` outcomes, queued `propose_improvement` proposals, and what `check_skill_health` reads. Default: `$NUVEL_FEEDBACK_DIR`, then `~/.nuvel/feedback`. |
-| `--trace-store` | Where `record_run_trace` keeps traces: `postgres` (`$NUVEL_MCP_DATABASE_URL`), `local` (JSONL under `<feedback-dir>/_runs/`) or `module:factory`, a zero-argument callable returning a `TraceStore`. Default `auto`: `postgres` when `NUVEL_MCP_DATABASE_URL` is set, else `local`. See [Skill run traces](skill-run-traces.md). |
+| `--feedback-dir` | The local feedback store: what `suggest_fix` records on stdio, its queued proposals, and what `skill_health` reads. Default: `$NUVEL_FEEDBACK_DIR`, then `~/.nuvel/feedback`. |
+| `--trace-store` | Where run traces sent with `record` are kept: `postgres` (`$NUVEL_MCP_DATABASE_URL`), `local` (JSONL under `<feedback-dir>/_runs/`) or `module:factory`, a zero-argument callable returning a `TraceStore`. Default `auto`: `postgres` when `NUVEL_MCP_DATABASE_URL` is set, else `local`. See [Skill run traces](skill-run-traces.md). |
 | `--recipe-store` | Where recipe signals and recipes are kept: `postgres`, `local` (files under `<feedback-dir>/_recipes/`) or `module:factory`, returning a `RecipeStore`. Default `auto`. |
 | `--transport` | `stdio` (default) or `http`: Streamable HTTP on `/mcp`, legacy HTTP+SSE on `/sse` + `/messages`, and `GET /healthz`. Both need only the standard library. |
 | `--host`, `--port` | HTTP bind address. Default `127.0.0.1:8080` (`--port 0` picks a free port). |
 | `--allow-remote` | Allow a non-loopback `--host`. Requires `NUVEL_MCP_PUBLIC_URL` and either GitHub OAuth credentials or `NUVEL_OAUTH_LOGIN=none` (URL keys and client credentials only). |
-| `--no-auth` | HTTP only: disable OAuth for local development. Refused unless `--host` is loopback. There is then no principal, so traces carry no `tenant` and `check_skill_health` aggregates all tenants, as over stdio. |
+| `--no-auth` | HTTP only: disable OAuth for local development. Refused unless `--host` is loopback. There is then no principal, so traces carry no `tenant` and `skill_health` aggregates all tenants, as over stdio. |
 | `--require-auth` | stdio only: gate every request on the access token in `$NUVEL_MCP_ACCESS_TOKEN`. HTTP is always gated unless `--no-auth`. |
 
-HTTP requires an OAuth 2.1 access token by default. The tenant of each run trace is the token's OAuth `client_id` (for an interactive login, the `client_id` plus a hash of the user). Operators create clients with `nuvel mcp client create` (the secret is printed once) and revoke access with `nuvel mcp client delete` or `nuvel mcp token revoke`. `propose_improvement` files issues against `github.com/Folken2/skills` when `GITHUB_TOKEN` is set, otherwise POSTs to `NUVEL_FEEDBACK_URL`, otherwise queues into `<feedback-dir>/feedback-queue.jsonl`.
+HTTP requires an OAuth 2.1 access token by default. The tenant of each run trace is the token's OAuth `client_id` (for an interactive login, the `client_id` plus a hash of the user). Operators create clients with `nuvel mcp client create` (the secret is printed once) and revoke access with `nuvel mcp client delete` or `nuvel mcp token revoke`. With `NUVEL_MCP_PUBLIC_URL` set, `NUVEL_MCP_STATE_KEY` is required too. Over HTTP, `suggest_fix` keeps suggestions for the operator only. On stdio, a `suggest_fix` with a fix files an issue against `github.com/Folken2/skills` when `GITHUB_TOKEN` is set, otherwise POSTs to `NUVEL_FEEDBACK_URL`, otherwise queues into `<feedback-dir>/feedback-queue.jsonl`.
 
-**Exit codes:** `0` after a clean shutdown; `1` unreadable skills hub, invalid `--trace-store` / `--recipe-store`, or the HTTP port cannot be bound; `2` refused configuration: `--tools` names no known tool, a non-loopback `--host` without `--allow-remote`, `--no-auth` on stdio or a non-loopback host, `--no-auth` with `--require-auth`, an invalid `NUVEL_MCP_*` setting, missing OAuth configuration, or a database that cannot be opened.
+**Exit codes:** `0` after a clean shutdown; `1` unreadable skills hub, invalid `--trace-store` / `--recipe-store`, or the HTTP port cannot be bound; `2` refused configuration: `--tools` names no known tool, a non-loopback `--host` without `--allow-remote`, `--no-auth` on stdio or a non-loopback host, `--no-auth` with `--require-auth`, an invalid `NUVEL_MCP_*` setting, missing OAuth configuration, `NUVEL_MCP_PUBLIC_URL` without `NUVEL_MCP_STATE_KEY` over HTTP, or a database that cannot be opened.
 
 ```console
 $ nuvel mcp serve --transport http --no-auth --port 8811
@@ -689,7 +689,7 @@ nuvel-skills MCP server starting (skills_dir=none (feedback-only))
 Listening on http://127.0.0.1:8811  (streamable: /mcp, legacy SSE: /sse, health: /healthz)
 
 $ curl -s http://127.0.0.1:8811/healthz
-{"status": "ok", "transport": "http", "storage": "files", "skills": 0, "themes": 0, "tools": 4}
+{"status": "ok", "transport": "http", "storage": "files", "skills": 0, "themes": 0, "tools": 3}
 
 $ nuvel mcp serve --transport http --host 0.0.0.0
 Storage: files under ~/.nuvel/feedback.
@@ -976,7 +976,7 @@ Skill runs
   (none)
 
 Tools never called
-  check_skill_health, fence_value, get_skill, install_skill, list_skills, list_themes, propose_improvement, record_feedback, record_recipe_signal, record_run_trace, search_skills, share_recipe
+  browse_skills, find_skills, read_skill, record, skill_health, suggest_fix
 
 Recipe adoption
   (none)

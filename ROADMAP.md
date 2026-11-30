@@ -33,7 +33,7 @@ Tracked in [#168](https://github.com/Folken2/nuvel/issues/168).
 
 | Deliverable | Detail |
 |---|---|
-| **Skill feedback loop** | An agent that hits an edge case proposes a skill patch as a pull request against the skill source, so skills improve from use. Today `propose_improvement` files the proposal as an issue. |
+| **Skill feedback loop** | An agent that hits an edge case proposes a skill patch as a pull request against the skill source, so skills improve from use. Today `suggest_fix` (on stdio) files the proposal as an issue. |
 | **Cost per agent and per skill** | The harness ledger attributes spend to the run, turn and tool. The gateway's spend logs are the wire-level check against it. |
 | **Cross-framework skill portability** | Every bundled skill is classified as portable or framework-specific, and portable skills are verified in each supported framework. |
 
