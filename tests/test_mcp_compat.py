@@ -17,7 +17,7 @@ def test_shim_aliases_http_transport_and_oauth():
     assert nuvel.mcp.http_transport is nuvel_mcp.http_transport
     assert nuvel.mcp.oauth is nuvel_mcp.oauth
 
-_SHIM_SUBMODULES = ("server", "feedback", "skills_loader", "installer", "http_transport", "oauth")
+_SHIM_SUBMODULES = ("server", "feedback", "skills_loader", "http_transport", "oauth")
 
 
 def _forget_shim(monkeypatch):

@@ -1,7 +1,8 @@
 # Skill run traces
 
 A skill run trace (`nuvel.skill_run/1`) is one JSON object per skill run, recorded
-through the `record_run_trace` tool of the [Skills MCP server](cli.md#nuvel-mcp-serve).
+through the `record` tool of the [Skills MCP server](cli.md#nuvel-mcp-serve), with
+`"schema": "nuvel.skill_run/1"`.
 It describes how a run went (which steps ran, which tools errored, how the work was
 routed) and nothing about what the run read or wrote.
 
@@ -70,7 +71,7 @@ either.
 
 Residual risk: a short single-token identifier could still encode something (for
 example a step id `radar.2.acme`). Mitigations: plugins publish their step catalog
-(below) and a dashboard can flag ids that are not in it; the `record_run_trace` tool
+(below) and a dashboard can flag ids that are not in it; the `record` tool
 description tells the agent that ids come only from the skill's catalog.
 
 ## Step catalogs
@@ -87,7 +88,7 @@ declared, and lets a reader flag step ids outside the catalog.
 
 ## Store layout
 
-`record_run_trace` stores the normalised trace (`started_at` truncated to the minute
+`record` stores the normalised trace (`started_at` truncated to the minute
 in UTC, `tenant` stamped by the server) through a `TraceStore`:
 
 ```python
@@ -108,7 +109,7 @@ plugs in another store; the factory is called with no arguments.
 
 ### Duplicates
 
-`append` returns `False` (and `record_run_trace` answers `duplicate`) when the same
+`append` returns `False` (and `record` answers `duplicate`) when the same
 **`(tenant, run_id)`** is already in the trace's **UTC day file**. The key includes the
 tenant, so another tenant sending an identical `run_id` is stored, not reported as a
 duplicate (and learns nothing about the other tenant); a trace without a tenant (stdio,
@@ -130,17 +131,17 @@ keys in one day file is not capped.
 
 ## Recipe signals and shared recipes
 
-Two further tools store recipe data next to the traces, both in the HTTP default tool
-set, both tenant-stamped by the server from the OAuth `client_id` (a client-sent
+Two further document formats sent through `record` store recipe data next to the
+traces, both tenant-stamped by the server from the OAuth `client_id` (a client-sent
 `tenant` is rejected):
 
-- **`record_recipe_signal`** stores a `nuvel.recipe_signal/2`: a weekly, content-free
+- **`nuvel.recipe_signal/2`** is a weekly, content-free
   snapshot of one recipe, not a stream of events. Fields: `signal_id`, `recipe_id`,
   `install_id` (UUIDs), `plugin` (`name`, `version`), `category` (identifier), `status`
   (`draft`, `active` or `retired`), `at`, and the cumulative counters `uses`,
   `successes`, `corrections` and `days_used` (none above `uses`). The plugin sends one
   per recipe that changed since its last weekly review.
-- **`share_recipe`** stores a `nuvel.recipe/3`: the **structure** of a recipe (steps and
+- **`nuvel.recipe/3`** is the **structure** of a recipe (steps and
   usage stats), plus free text only when the user opted in, masked by the server before
   anything is kept. See [Shared recipes (`nuvel.recipe/3`)](#shared-recipes-nuvelrecipe3)
   below.
@@ -168,7 +169,7 @@ A recipe without `text` is the default: it skips masking altogether and is store
 `text` only when the user said yes to sharing it.
 
 **Masking.** Raw free text never reaches disk, the relay, a log line, an exception
-message or a response. `share_recipe` validates the shape, then masks every free-text
+message or a response. `record` validates the shape, then masks every free-text
 field with a per-language allowlist, checks the result once more, and only then
 stamps, stores and relays the masked copy:
 
@@ -261,7 +262,7 @@ HTTP status only, never the URL) and not retried; the local copy stands.
 
 ## Reading health
 
-`check_skill_health(skill_name, plugin="chief-of-staff")` adds a `runs` block for
+`skill_health(skill_name, plugin="chief-of-staff")` adds a `runs` block for
 `plugin.skill` to the usual feedback report:
 
 ```json
@@ -279,13 +280,12 @@ the whole store. That is the case over stdio, and also over HTTP with `--no-auth
 (allowed on a loopback bind only): every local caller then sees **all tenants'** runs,
 and the traces it records carry no `tenant`, exactly as over stdio.
 
-Over HTTP (`--transport http`) `plugin` is required, and the result carries only the
-identifiers and the tenant-scoped `runs` block (`{"skill", "plugin", "runs"}`).
-Nothing from the local feedback store is returned to remote callers, because it holds
-free text (queued proposals) and other tenants' outcomes. The default HTTP tool set is
-`search_skills`, `list_skills`, `list_themes`, `get_skill`, `fence_value`,
-`record_run_trace` and `check_skill_health`; `record_feedback`, `propose_improvement`
-and `install_skill` are exposed only when named in `--tools`.
+Over HTTP (`--transport http`) `plugin` is required, and the result carries the
+identifiers, the tenant-scoped `runs` block and a count of the suggestions that tenant
+sent about the skill (`suggestions`). Nothing from the local feedback store is
+returned to remote callers, because it holds free text (queued proposals) and other
+tenants' outcomes. Over HTTP all six tools are on by default (`--tools` narrows the
+set); see [What is exposed over HTTP](../how-to/deploy-skills-mcp.md#what-is-exposed-over-http-and-why).
 
 ## Known limitations
 
@@ -310,7 +310,8 @@ and `install_skill` are exposed only when named in `--tools`.
   the same files. Records keep the full `plugin` and `skill`, and
   `LocalTraceStore.query` matches on them, so health reports never mix the two; a
   tool reading the directories directly must filter on those fields too.
-- **Strict function-calling translators.** The tool's `inputSchema` keeps `format`
-  and `propertyNames`, which some strict function-calling translators reject. Clients
-  that need a reduced schema must strip those keywords themselves; the server still
-  enforces them.
+- **The full schema lives in a resource.** `record`'s `inputSchema` only names the
+  `schema` field; the document's JSON Schema is the resource
+  `schema://nuvel/skill_run/1` (and so on for the other formats), and the server
+  enforces it in full. A rejected document comes back with its schema and the failing
+  field paths.

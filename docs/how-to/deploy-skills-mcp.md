@@ -45,6 +45,7 @@ turns off the interactive login and leaves
 
 ```bash
 export NUVEL_MCP_PUBLIC_URL="https://mcp.example.com"
+export NUVEL_MCP_STATE_KEY="$NUVEL_MCP_STATE_KEY"   # 32 random bytes, base64
 export NUVEL_OAUTH_GITHUB_CLIENT_ID="$GITHUB_OAUTH_CLIENT_ID"
 export NUVEL_OAUTH_GITHUB_CLIENT_SECRET="$GITHUB_OAUTH_CLIENT_SECRET"
 export NUVEL_OAUTH_ALLOWED_USERS="alice,bob"
@@ -55,6 +56,7 @@ nuvel-mcp serve --transport http --allow-remote --host 0.0.0.0 --skills-dir ./sk
 |---|---|
 | `--allow-remote` | Required to bind a non-loopback `--host`. |
 | `NUVEL_MCP_PUBLIC_URL` | The origin clients reach the server at (for example `https://mcp.example.com`). It is the OAuth issuer and the audience of every token. Required on a non-loopback bind. |
+| `NUVEL_MCP_STATE_KEY` | Required with `NUVEL_MCP_PUBLIC_URL`: the key that seals the state of multi round-trip requests, 32 or more random bytes in base64. Set the same value on every replica. Without it the server exits with code 2 and prints how to generate one: `python3 -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())"`. |
 | `NUVEL_OAUTH_GITHUB_CLIENT_ID` / `NUVEL_OAUTH_GITHUB_CLIENT_SECRET` | A GitHub OAuth app whose callback URL is `<NUVEL_MCP_PUBLIC_URL>/oauth/callback`. This is how people log in when they connect an interactive client. |
 | `NUVEL_OAUTH_ALLOWED_USERS` | Comma-separated GitHub users allowed to log in, each either `id:<number>` (GitHub's numeric user id, from `https://api.github.com/users/<login>`) or a login. Prefer ids: a login can be renamed and later registered by someone else. A login entry still works (existing lists need no change), but the first account it admits is pinned by id until the server restarts, and any other account under that login is refused. Unset, **any** GitHub user may, and the server warns at startup. Set it. |
 | `NUVEL_OAUTH_LOGIN` | `none` turns the interactive login off: `/authorize`, `/register` and the login callbacks answer `404`, and clients connect with a [URL key](#beta-testers-url-keys) or `client_credentials`. GitHub credentials and `NUVEL_OAUTH_DEV_LOGIN` are then ignored, with a warning. Unset, the login is GitHub when its credentials are set, else the dev login, else the server refuses to start. Any other value stops the server with exit code 2. |
@@ -167,6 +169,7 @@ derive the OAuth origin from the request's `Host` header.
 
 ```bash
 export NUVEL_MCP_PUBLIC_URL="https://mcp.example.com"
+export NUVEL_MCP_STATE_KEY="$NUVEL_MCP_STATE_KEY"   # required with a public URL
 nuvel-mcp serve --transport http --skills-dir ./skills        # still on 127.0.0.1:8080
 ```
 
@@ -371,6 +374,7 @@ its config-as-code `railway.json` is deprecated.
    | Variable | Value |
    |---|---|
    | `NUVEL_MCP_PUBLIC_URL` | `https://<your-domain>` |
+   | `NUVEL_MCP_STATE_KEY` | 32 random bytes, base64 (a secret; required with the public URL) |
    | `NUVEL_MCP_DATABASE_URL` | Neon's pooled connection string (a secret) |
    | `NUVEL_OAUTH_LOGIN` | `none`, for URL keys only |
    | `NUVEL_MCP_TRUST_FORWARDED_FOR` | `1`: Railway's edge proxy appends the caller's address to `X-Forwarded-For`, so the per-IP cap and the `/register` limit see real callers instead of the proxy. The image does not set it, since a container exposed with no proxy in front must not trust the header. |
@@ -398,36 +402,27 @@ its config-as-code `railway.json` is deprecated.
 OAuth decides who may call the server; the defaults below decide what a caller can
 do. They apply to every HTTP server, whether or not you use `--no-auth`.
 
-**Default tool set.** Without `--tools`, HTTP exposes:
+**Default tool set.** Without `--tools`, HTTP exposes all six tools:
 
 | Tool | Why it is exposed |
 |---|---|
-| `search_skills`, `list_skills`, `list_themes`, `get_skill`, `fence_value` | The hub read tools: serving the hub is what a remote server is for. |
-| `record_run_trace` | Takes a closed-schema `nuvel.skill_run/1` trace with no free-text fields; anything else is rejected without being echoed. |
-| `check_skill_health` | Read-only; see remote mode below. |
-| `record_recipe_signal` | Takes a closed-schema `nuvel.recipe_signal/2` weekly snapshot (status and usage counters) with identifiers and counters only, no free text. See [Skill run traces](../reference/skill-run-traces.md#recipe-signals-and-shared-recipes). |
-| `share_recipe` | Takes a `nuvel.recipe/3` recipe: closed structure (actions, tool kinds, placeholder slots, usage stats) and, only when the user opted in, free text under `text` that the server masks with a per-language allowlist before anything is stored, relayed or logged. Spanish, English and Catalan are masked; other languages are shared as structure only. A format problem is rejected with field paths only. See [Skill run traces](../reference/skill-run-traces.md#shared-recipes-nuvelrecipe3). |
+| `find_skills`, `read_skill`, `browse_skills` | The hub read tools: serving the hub is what a remote server is for. |
+| `record` | Takes one content-free document, told apart by its `schema`: a `nuvel.skill_run/1` run trace, a `nuvel.ui_event/1` or `/2` page visit, a `nuvel.recipe_signal/2` weekly snapshot, or a `nuvel.recipe/3` recipe. Each has a closed schema; a rejected document comes back with its schema and the failing field paths, never its values. A recipe's optional free text (only when the user opted in) is masked with a per-language allowlist before anything is stored, relayed or logged. Spanish, English and Catalan are masked; other languages are shared as structure only. See [Skill run traces](../reference/skill-run-traces.md). |
+| `skill_health` | Read-only; see remote mode below. |
+| `suggest_fix` | What went wrong with a skill and how to fix it. Over HTTP each suggestion is screened (a field holding an email address, a URL, a phone number or a long number is refused), kept 90 days for the operator only (`nuvel-mcp suggestions list`), and never logged, relayed or filed anywhere automatically. A caller can't read suggestions back. |
 
-Off unless you name them in `--tools`:
-
-- `record_feedback` and `propose_improvement` accept **free text**, which can
-  carry user content a hosted endpoint should never receive.
-  `propose_improvement` can also file GitHub issues with the server's
-  `GITHUB_TOKEN` on behalf of any caller.
-- `install_skill` writes to the server's filesystem.
-
-stdio keeps the full tool set: it runs on the user's own machine, where free text
-never leaves.
+`--tools` narrows the set. The details of each tool are in the
+[nuvel-mcp README](https://github.com/Folken2/nuvel-mcp#tools).
 
 **Remote mode.** Every HTTP request runs in remote mode: no tool returns data
 derived from the local feedback store (outcome counts, queued proposals and their
-free text). `get_skill` leaves out its `health` report, and `check_skill_health`
-requires `plugin` and returns only `{"skill", "plugin", "runs"}`: the run-trace
-summary for the caller's own tenant.
+free text). `read_skill` leaves out its `health` report, and `skill_health`
+requires `plugin` and returns the run-trace summary for the caller's own tenant
+plus a count of the suggestions that tenant sent about the skill.
 
 **Tenant is the OAuth `client_id`.** For each authenticated request, the caller
 has a tenant: it is stamped on every trace it records and scopes what
-`check_skill_health` returns, so two tenants never see each other's runs. For a
+`skill_health` returns, so two tenants never see each other's runs. For a
 client acting as itself (`client_credentials`, URL keys) the tenant is its
 `client_id`. For a person who signed in interactively it is the `client_id`
 followed by `:` and 16 hex characters derived from who they are (their GitHub

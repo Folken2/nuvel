@@ -37,15 +37,17 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         description=(
             "Start an MCP server (stdio by default, Streamable HTTP with "
             "--transport http, gated by OAuth 2.1) that exposes a skills hub as MCP "
-            "resources (skill://{theme}/{name}) and tools (search_skills, "
-            "list_skills, list_themes, get_skill, install_skill, fence_value, "
-            "propose_improvement, record_feedback, check_skill_health, "
-            "record_run_trace). "
-            "propose_improvement files issues against github.com/Folken2/skills "
-            "when GITHUB_TOKEN is set, otherwise POSTs to NUVEL_FEEDBACK_URL, "
-            "otherwise queues into the local feedback store "
-            "(<feedback-dir>/feedback-queue.jsonl), where check_skill_health "
-            "sees it."
+            "resources (skill://{theme}/{name}/SKILL.md) and six tools: "
+            "find_skills (search the hub, or list themes and the catalogue), "
+            "read_skill (a SKILL.md or one section), browse_skills (the skill "
+            "browser), record (content-free run traces, page visits and "
+            "recipes), skill_health (a skill's runs and feedback) and "
+            "suggest_fix (what went wrong with a skill and how to fix it). "
+            "On stdio suggest_fix writes the local feedback store "
+            "(<feedback-dir>) and proposes a fix as a GitHub issue when "
+            "GITHUB_TOKEN is set, otherwise to NUVEL_FEEDBACK_URL, otherwise "
+            "to <feedback-dir>/feedback-queue.jsonl. Over HTTP suggestions "
+            "are kept for the operator only."
         ),
     )
     add_serve_arguments(p_serve)
