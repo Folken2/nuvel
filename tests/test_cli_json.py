@@ -210,7 +210,7 @@ def services(workspace, monkeypatch):
     ])
     monkeypatch.setattr(nuvel_mcp.insights, "build_report", lambda db, days, tools, renamed=None: {
         "window": {"days": days}, "totals": {"calls": 1},
-        "tools": [{"tool": "get_skill", "calls": 1}],
+        "tools": [{"tool": "read_skill", "calls": 1}],
     })
 
     monkeypatch.setenv("XDG_DATA_HOME", str(workspace / "xdg"))
