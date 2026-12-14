@@ -602,6 +602,8 @@ class TestBrokenInstall(_TmpDirCase):
                 "from nuvel.cli import main\n"
                 "doctor.check_provider_reachable = lambda name, provider, **_: "
                 "doctor.Check(name, doctor.OK)\n"
+                # No agent here, so doctor would read a .env above the checkout.
+                "doctor._find_env_file = lambda start: None\n"
                 "sys.exit(main(['doctor', '--json', '--path', sys.argv[1]]))\n"
             )
             proc = subprocess.run(
