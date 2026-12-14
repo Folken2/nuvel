@@ -11,6 +11,7 @@ a fake at that one seam; everything between it and stdout is the real code.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -99,6 +100,15 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("AGENTS_OUTPUT_DIR", raising=False)
 
     monkeypatch.chdir(tmp_path)
+    # `doctor` reads provider keys from the environment and probes the ones it finds.
+    for key in list(os.environ):
+        if key.endswith(("_API_KEY", "_API_BASE", "_BASE_URL")):
+            monkeypatch.delenv(key)
+    from nuvel import doctor
+    monkeypatch.setattr(
+        doctor, "check_provider_reachable",
+        lambda name, provider, **_: doctor.Check(f"{name} reachable", doctor.OK),
+    )
     return tmp_path
 
 
